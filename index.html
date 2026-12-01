@@ -111,7 +111,10 @@ input,select{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;borde
 .tag{display:inline-block;font:600 12px Inter,sans-serif;padding:2px 7px;border-radius:9px;background:var(--panel);margin-left:6px;color:var(--mute)}
 .vid{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3}
 .vid video{width:100%;height:100%;object-fit:cover;display:block}
-.vid::after{content:"";position:absolute;left:12%;right:12%;top:42%;height:16%;border:3px solid #ff5c70;border-radius:8px}
+.vid .frame{position:absolute;left:7%;right:7%;top:24%;bottom:24%;border:3px solid rgba(255,255,255,.92);border-radius:14px;box-shadow:0 0 0 999px rgba(0,0,0,.32);transition:border-color .15s}
+.vid .frame.hit{border-color:#5fcf86;box-shadow:0 0 0 999px rgba(20,80,40,.35)}
+.vid .torch{position:absolute;right:10px;bottom:10px;min-height:40px;padding:8px 12px;border-radius:20px;border:0;background:rgba(0,0,0,.6);color:#fff;font:600 14px Inter,sans-serif;cursor:pointer}
+.vid .torch[aria-pressed=true]{background:#ffbf3d;color:#14161b}
 .msg{padding:10px 12px;border-radius:10px;background:var(--panel);font-size:14px;margin:10px 0}
 .msg.err{background:color-mix(in srgb,var(--p) 14%,var(--bg))}
 .msg.ok{background:color-mix(in srgb,var(--g) 16%,var(--bg))}
@@ -428,28 +431,67 @@ function openForm({prod,code,meal,msg,msgCls,editOnly}){
 }
 
 /* ---------- Scannen ---------- */
-let reader=null,stream=null,scanDone=false;
-function stopScan(){try{reader&&reader.reset()}catch(e){}reader=null;try{stream&&stream.getTracks().forEach(t=>t.stop())}catch(e){}stream=null}
+/* Live-Scan: native BarcodeDetector (schnell, z. B. Chrome auf Android), sonst ZXing auf einem Bildausschnitt */
+const SC={on:false,stream:null,timer:0,det:null,zx:null,zxQ:null,cv:null,n:0,t0:0,hint:0};
+function stopScan(){SC.on=false;clearTimeout(SC.timer);clearTimeout(SC.hint);try{SC.stream&&SC.stream.getTracks().forEach(t=>t.stop())}catch(e){}SC.stream=null}
 function hints(){const Z=window.ZXing;if(!Z)return null;const h=new Map(),F=Z.BarcodeFormat;h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.QR_CODE,F.DATA_MATRIX]);h.set(Z.DecodeHintType.TRY_HARDER,true);return h}
-function openScan(meal){
- scanDone=false;
- openSheet(head('Barcode scannen')+`<div class="vid" id="vbox"><video id="vid" playsinline muted></video></div>
+function gtinOk(c){if(!/^\d{8}$|^\d{12,14}$/.test(c))return true;const d=c.split('').map(Number),k=d.pop();let s=0;d.reverse().forEach((x,i)=>s+=x*(i%2?1:3));return (10-s%10)%10===k}
+async function makeDetector(){
+ if(!('BarcodeDetector' in window))return null;
+ try{const sup=await BarcodeDetector.getSupportedFormats();const want=['ean_13','ean_8','upc_a','upc_e','code_128','qr_code'].filter(f=>sup.includes(f));return want.includes('ean_13')?new BarcodeDetector({formats:want}):null}catch(e){return null}}
+function makeZX(){const Z=window.ZXing;if(!Z)return;const F=Z.BarcodeFormat;
+ const fast=new Map();fast.set(Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128]);
+ SC.zx=new Z.MultiFormatReader();SC.zx.setHints(fast);
+ const full=new Map();full.set(Z.DecodeHintType.POSSIBLE_FORMATS,[F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.CODE_128,F.QR_CODE]);full.set(Z.DecodeHintType.TRY_HARDER,true);
+ SC.zxQ=new Z.MultiFormatReader();SC.zxQ.setHints(full);SC.cv=document.createElement('canvas')}
+function zxFrame(vid){
+ const Z=window.ZXing,vw=vid.videoWidth,vh=vid.videoHeight;if(!vw)return null;
+ SC.n++;const full=SC.n%4===0;
+ /* meist nur der Bereich um den Rahmen, verkleinert: das spart pro Bild viel Rechenzeit */
+ const sx=full?0:vw*.08,sy=full?0:vh*.25,sw=full?vw:vw*.84,sh2=full?vh:vh*.5,sc=Math.min(1,(full?960:800)/sw);
+ const cv=SC.cv;cv.width=Math.round(sw*sc);cv.height=Math.round(sh2*sc);
+ const cx=cv.getContext('2d',{willReadFrequently:true});cx.drawImage(vid,sx,sy,sw,sh2,0,0,cv.width,cv.height);
+ try{const bmp=new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(cv)));return (full?SC.zxQ:SC.zx).decodeWithState(bmp).getText()}catch(e){return null}}
+async function openScan(meal){
+ stopScan();
+ openSheet(head('Barcode scannen')+`<div class="vid" id="vbox"><video id="vid" playsinline muted autoplay></video><div class="frame" id="vframe"></div><button type="button" class="torch" id="torch" hidden aria-pressed="false">Licht</button></div>
  <div class="msg" id="smsg">Kamera wird gestartet …</div>
  <div class="row"><label class="btn pri" for="photo">Foto vom Barcode</label><input type="file" id="photo" accept="image/*" capture="environment" hidden></div>
  <div class="sec">Oder Nummer unter dem Strichcode eintippen</div>
  <form id="cForm" class="g2"><input id="cIn" inputmode="numeric" placeholder="z. B. 4012345678901" aria-label="Barcode-Nummer" maxlength="20"><button class="btn" type="submit">Suchen</button></form>`);
- const smsg=sh.querySelector('#smsg'),Z=window.ZXing;
+ const smsg=sh.querySelector('#smsg');
  sh.querySelector('#cForm').onsubmit=e=>{e.preventDefault();const c=sh.querySelector('#cIn').value.replace(/\D/g,'');if(c.length>=6)handleCode(c,meal)};
  sh.querySelector('#photo').onchange=e=>{const f=e.target.files[0];if(f)decodePhoto(f,meal,smsg)};
  const vid=sh.querySelector('#vid');
- if(!Z){smsg.textContent='Der Barcode-Leser konnte nicht geladen werden. Tipp die Nummer unter dem Strichcode ein.';sh.querySelector('#vbox').hidden=true;return}
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noCam(smsg);return}
- reader=new Z.BrowserMultiFormatReader(hints(),250);
- reader.decodeFromConstraints({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}},vid,(res)=>{
-  if(res&&!scanDone){scanDone=true;try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}handleText(res.getText(),meal)}
- }).then(()=>{if(!scanDone)smsg.textContent='Halte den Strichcode in den roten Rahmen.'}).catch(()=>noCam(smsg));
+ SC.on=true;
+ let stream;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}catch(e){if(SC.on)noCam(smsg);return}
+ if(!SC.on||!vid.isConnected){stream.getTracks().forEach(t=>t.stop());return}
+ SC.stream=stream;vid.srcObject=stream;try{await vid.play()}catch(e){}
+ const track=stream.getVideoTracks()[0];
+ try{const cap=track.getCapabilities?track.getCapabilities():{},adv={};
+  if(cap.focusMode&&cap.focusMode.includes('continuous'))adv.focusMode='continuous';
+  /* leichter Zoom: Handy kann weiter weg bleiben und scharf stellen */
+  if(cap.zoom&&cap.zoom.max>=1.6)adv.zoom=Math.min(2,cap.zoom.max);
+  if(Object.keys(adv).length)await track.applyConstraints({advanced:[adv]});
+  if(cap.torch){const tb=sh.querySelector('#torch');tb.hidden=false;tb.onclick=async()=>{const on=tb.getAttribute('aria-pressed')!=='true';try{await track.applyConstraints({advanced:[{torch:on}]});tb.setAttribute('aria-pressed',on)}catch(e){tb.hidden=true}}}
+ }catch(e){}
+ SC.det=await makeDetector();if(!SC.det)makeZX();
+ if(!SC.det&&!SC.zx){smsg.textContent='Der Barcode-Leser konnte nicht geladen werden. Nutze „Foto vom Barcode“ oder tipp die Nummer ein.';return}
+ smsg.textContent='Barcode in den Rahmen halten, etwa 10–20 cm Abstand.';
+ SC.t0=performance.now();
+ SC.hint=setTimeout(()=>{if(SC.on)smsg.textContent='Klappt es nicht? Etwas weiter weg halten, Licht einschalten oder „Foto vom Barcode“ nutzen.'},9000);
+ const hit=code=>{if(!SC.on)return;SC.on=false;window.__scanMs=Math.round(performance.now()-SC.t0);const fr=sh.querySelector('#vframe');if(fr)fr.classList.add('hit');try{navigator.vibrate&&navigator.vibrate(60)}catch(e){}setTimeout(()=>handleText(code,meal),120)};
+ const loop=async()=>{
+  if(!SC.on)return;
+  if(vid.readyState>=2){
+   if(SC.det){try{const r=await SC.det.detect(vid);const ok=r.map(x=>String(x.rawValue||'').trim()).find(v=>v&&gtinOk(v));if(ok)return hit(ok)}catch(e){SC.det=null;makeZX()}}
+   else{const t=zxFrame(vid);if(t&&gtinOk(t))return hit(t)}}
+  SC.timer=setTimeout(loop,SC.det?40:30)};
+ loop();
 }
-function noCam(smsg){stopScan();const vb=sh.querySelector('#vbox');if(vb)vb.hidden=true;smsg.textContent='Die Live-Kamera ist hier nicht verfügbar. Tippe auf „Foto vom Barcode“: das öffnet am Handy die Kamera, die App liest den Code aus dem Foto.'}
+function noCam(smsg){stopScan();if(!sh.querySelector('#vbox'))return;const vb=sh.querySelector('#vbox');if(vb)vb.hidden=true;smsg.textContent='Die Live-Kamera ist hier nicht verfügbar. Tippe auf „Foto vom Barcode“: das öffnet am Handy die Kamera, die App liest den Code aus dem Foto.'}
 function decodePhoto(file,meal,smsg){
  smsg.className='msg';smsg.textContent='Foto wird gelesen …';
  const url=URL.createObjectURL(file),img=new Image();
