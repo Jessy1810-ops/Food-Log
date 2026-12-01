@@ -127,6 +127,15 @@ input,select{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;borde
 .seg button{font:600 14px Inter,sans-serif;padding:8px 12px;min-height:40px;border-radius:20px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
 .seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sec{margin:16px 0 6px;font-weight:700;font-size:14px}
+.tag.est{background:color-mix(in srgb,var(--c) 32%,var(--bg));color:var(--ink)}
+input.aiF{border-color:var(--c);box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 45%,transparent)}
+textarea{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);width:100%;min-height:84px;resize:vertical}
+.aibar{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 10px}
+.aibar .btn{flex:1 1 200px;min-height:42px;font-size:14px}
+.sug{display:grid;grid-template-columns:28px minmax(0,1fr) 6.5em;gap:6px 10px;align-items:center;border-bottom:1px solid var(--line);padding:10px 0}
+.sug input[type=checkbox]{width:22px;height:22px}
+.sug small{grid-column:2/-1;color:var(--mute);font-size:13px}
+.sug .nm{font-weight:600}
 @media(max-width:600px){.m{grid-template-columns:6.2em minmax(0,1fr) 6.6em;gap:8px}.mini{grid-template-columns:repeat(2,minmax(0,1fr))}.avg{grid-template-columns:repeat(2,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.dnav b{min-width:7.5em;font-size:20px}}
 </style>
 
@@ -148,6 +157,7 @@ input,select{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;borde
   <button class="btn red" type="button" id="bScan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg>Barcode scannen</button>
   <button class="btn" type="button" id="bAdd">Lebensmittel suchen</button>
   <button class="btn" type="button" id="bNew">Manuell eintragen</button>
+  <button class="btn" type="button" id="bAI">KI-Vorschlag</button>
   <a class="btn" href="#profil" style="text-decoration:none">Profil &amp; Ziele</a>
  </div>
  <p class="note" id="syncNote" style="margin:12px 0 0"></p>
@@ -184,6 +194,10 @@ input,select{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;borde
   <p class="note" style="margin-top:6px">Balken: kcal, rote Linie: Ziel.</p>
   <div class="wk" id="week"></div>
   <div class="avg" id="avg"></div>
+  <div class="panel" id="kiPanel">
+   <h3>KI-Assistent</h3>
+   <div id="kiState"><p class="note">Wird geprüft …</p></div>
+  </div>
   <div class="panel">
    <h3>Meine Lebensmittel</h3>
    <p class="note" style="margin-top:4px">Gescannte und eigene Produkte. Einmal gespeichert, erkennt die App den Barcode beim nächsten Scan sofort.</p>
@@ -256,7 +270,7 @@ function renderMeals(){
  const E=dayEntries(cur);
  $('#meals').innerHTML=MEALS.map(([m,l])=>{const L=E.filter(e=>e.meal===m),t=sum(L);
   return `<div class="meal"><div class="mh"><h3>${l}</h3><span>${fmt(t.kcal)} kcal · P ${fmt(t.p)} · K ${fmt(t.c)} · F ${fmt(t.f)}</span></div>`+
-  L.map(e=>{const miss=NK.filter(k=>e.v[k]==null&&['kcal','p','c','f'].includes(k)).length;return `<button type="button" class="en" data-id="${esc(e.id)}"><span class="nm">${esc(e.name)}${e.brand?` <span class="tag">${esc(e.brand)}</span>`:''}</span><span class="kc">${fmt(val(e,'kcal'))} kcal</span><small>${fmt(e.g)} g${miss?' · unvollständige Nährwerte':''}</small><span class="mm">P ${fmt(val(e,'p'),1)} · K ${fmt(val(e,'c'),1)} · F ${fmt(val(e,'f'),1)}</span></button>`}).join('')+
+  L.map(e=>{const miss=NK.filter(k=>e.v[k]==null&&['kcal','p','c','f'].includes(k)).length;return `<button type="button" class="en" data-id="${esc(e.id)}"><span class="nm">${esc(e.name)}${e.brand?` <span class="tag">${esc(e.brand)}</span>`:''}${e.est?' <span class="tag est">KI-Schätzung</span>':''}</span><span class="kc">${fmt(val(e,'kcal'))} kcal</span><small>${fmt(e.g)} g${miss?' · unvollständige Nährwerte':''}</small><span class="mm">P ${fmt(val(e,'p'),1)} · K ${fmt(val(e,'c'),1)} · F ${fmt(val(e,'f'),1)}</span></button>`}).join('')+
   `<button type="button" class="addm" data-m="${m}">+ ${l} hinzufügen</button></div>`}).join('')+
   (E.length?'':'<div class="empty">Noch nichts eingetragen. Scanne einen Barcode, such in der Grundliste oder trag ein Lebensmittel mit den Werten vom Etikett ein.</div>');
 }
@@ -348,7 +362,7 @@ function openAmount(p,meal,entry){
  sh.querySelector('#ok').onclick=()=>{const g=parseFloat(amt.value);if(!(g>0)){amt.focus();return}
   const m=segVal();
   if(entry){const E=dayEntries(cur);const e=E.find(x=>x.id===entry.id);if(e){e.g=g;e.meal=m}}
-  else{(S.days[cur]=S.days[cur]||[]).push({id:uid(),meal:m,name:p.name,brand:p.brand||'',code:p.code||'',pkey:p.key,g,v:{...p.v},t:Date.now()});
+  else{(S.days[cur]=S.days[cur]||[]).push({id:uid(),meal:m,name:p.name,brand:p.brand||'',code:p.code||'',pkey:p.key,g,v:{...p.v},est:!!(p.est&&p.est.length),t:Date.now()});
    if(S.products[p.key]){S.products[p.key].used=Date.now();saveProds()}}
   saveDay(cur);closeSheet();renderAll()};
  const del=sh.querySelector('#del');
@@ -359,8 +373,10 @@ function openEdit(id){const e=dayEntries(cur).find(x=>x.id===id);if(!e)return;co
 /* Formular: neues Lebensmittel / Etikett */
 function openForm({prod,code,meal,msg,msgCls,editOnly}){
  const p=prod||{v:{}},v=p.v||{};
- const fld=(k,l)=>`<label class="f">${l}<input id="n_${k}" type="number" inputmode="decimal" min="0" step="any" value="${v[k]==null?'':esc(Math.round(v[k]*100)/100)}"></label>`;
+ const fld=(k,l)=>`<label class="f">${l}<input id="n_${k}" class="${(p.est||[]).includes(k)?'aiF':''}" type="number" inputmode="decimal" min="0" step="any" value="${v[k]==null?'':esc(Math.round(v[k]*100)/100)}"></label>`;
+ const est=new Set(p.est||[]);
  openSheet(head(editOnly?'Lebensmittel bearbeiten':'Lebensmittel eintragen')+(msg?`<div class="msg ${msgCls||''}">${msg}</div>`:'')+
+ `<div class="aibar"><label class="btn" for="fLabel">Etikett fotografieren (KI liest Werte)</label><input type="file" id="fLabel" accept="image/*" capture="environment" hidden><button class="btn" type="button" id="fFill">Fehlende Werte schätzen (KI)</button></div><div id="fAi"></div>`+
  `<div class="g2"><label class="f" style="grid-column:1/-1">Name *<input id="n_name" value="${esc(p.name||'')}" maxlength="120"></label><label class="f">Marke<input id="n_brand" value="${esc(p.brand||'')}" maxlength="80"></label><label class="f">Barcode (EAN)<input id="n_code" inputmode="numeric" value="${esc(p.code||code||'')}" maxlength="20"></label></div>
  <div class="sec">Nährwerte je 100 g bzw. 100 ml (vom Etikett)</div>
  <div class="g4">${fld('kcal','Energie kcal *')}${fld('p','Protein g')}${fld('c','Kohlenhydr. g')}${fld('sug','davon Zucker g')}${fld('f','Fett g')}${fld('sat','davon ges. g')}${fld('fib','Ballastst. g')}${fld('salt','Salz g')}</div>
@@ -374,13 +390,41 @@ function openForm({prod,code,meal,msg,msgCls,editOnly}){
   if(nv.kcal==null||isNaN(nv.kcal)){sh.querySelector('#fErr').textContent='Bitte mindestens die Energie (kcal) eintragen.';return}
   if(NK.some(k=>nv[k]!=null&&isNaN(nv[k]))){sh.querySelector('#fErr').textContent='Bitte nur Zahlen eintragen.';return}
   const codeV=gv('code').replace(/\D/g,''),key=p.key&&S.products[p.key]?p.key:(codeV?'c:'+codeV:'u:'+uid());
-  const prodN={key,name,brand:gv('brand'),code:codeV,v:nv,portion:parseFloat(gv('portion').replace(',','.'))||null,pname:gv('pname'),src:p.src||'Eigene',used:Date.now()};
+  const estL=[...est].filter(k=>nv[k]!=null);
+  const prodN={key,name,brand:gv('brand'),code:codeV,v:nv,portion:parseFloat(gv('portion').replace(',','.'))||null,pname:gv('pname'),src:p.src||'Eigene',est:estL,used:Date.now()};
   S.products[key]=prodN;saveProds();
   if(add&&!editOnly){const g=parseFloat(gv('g').replace(',','.'));if(!(g>0)){sh.querySelector('#fErr').textContent='Bitte die gegessene Menge eintragen.';return}
-   (S.days[cur]=S.days[cur]||[]).push({id:uid(),meal:segVal(),name,brand:prodN.brand,code:codeV,pkey:key,g,v:{...nv},t:Date.now()});saveDay(cur)}
+   (S.days[cur]=S.days[cur]||[]).push({id:uid(),meal:segVal(),name,brand:prodN.brand,code:codeV,pkey:key,g,v:{...nv},est:estL.length>0,t:Date.now()});saveDay(cur)}
   closeSheet();renderAll()};
  sh.querySelector('#fAdd').onclick=()=>go(true);
  const fs=sh.querySelector('#fSave');if(fs)fs.onclick=()=>go(false);
+ sh.querySelectorAll('.g4 input').forEach(i=>i.addEventListener('input',()=>{est.delete(i.id.slice(2));i.classList.remove('aiF')}));
+ const fAi=sh.querySelector('#fAi'),say=(t,c)=>{fAi.innerHTML=t?`<div class="msg ${c||''}">${t}</div>`:''};
+ const setF=(k,x)=>{const i=sh.querySelector('#n_'+k);if(i)i.value=Math.round(x*100)/100;return i};
+ sh.querySelector('#fLabel').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  say('KI liest das Etikett … das kann bis zu einer Minute dauern.');
+  try{const img=await prepImage(f);const nm=sh.querySelector('#n_name').value.trim();
+   const r=await ai(PROMPT_LABEL+(nm?'\nProduktname laut Datenbank: '+nm:''),SCH_LABEL,img);
+   if(!sh.isConnected||!sh.querySelector('#n_name'))return;
+   if(!r||!r.found){say('Auf dem Foto wurde keine Nährwerttabelle erkannt. Fotografiere die Tabelle möglichst gerade, scharf und ohne Spiegelung.','err');return}
+   const n=cleanN(r.per100);let cnt=0;NK.forEach(k=>{if(n[k]!=null){const i=setF(k,n[k]);est.delete(k);if(i)i.classList.remove('aiF');cnt++}});
+   const nameI=sh.querySelector('#n_name'),brI=sh.querySelector('#n_brand'),poI=sh.querySelector('#n_portion'),pnI=sh.querySelector('#n_pname');
+   if(!nameI.value&&r.name)nameI.value=String(r.name).slice(0,120);if(!brI.value&&r.brand)brI.value=String(r.brand).slice(0,80);
+   if(!poI.value&&+r.portion_g>0&&+r.portion_g<3000){poI.value=Math.round(r.portion_g*10)/10;if(!pnI.value&&r.portion_name)pnI.value=String(r.portion_name).slice(0,40)}
+   const miss=NK.filter(k=>n[k]==null).map(k=>NL[k]);
+   say(`${cnt} Werte vom Etikett übernommen${r.basis==='100ml'?' (je 100 ml)':''}.${miss.length?' Nicht lesbar oder nicht angegeben: '+esc(miss.join(', '))+'.':''}${r.note?' '+esc(String(r.note).slice(0,200)):''} Bitte kurz mit der Packung vergleichen.`,miss.length?'err':'ok')
+  }catch(x){say(esc(aiMsg(x)),'err')}};
+ sh.querySelector('#fFill').onclick=async()=>{const nm=sh.querySelector('#n_name').value.trim();
+  if(!nm){say('Bitte zuerst den Namen des Lebensmittels eintragen.','err');return}
+  const known={},miss=[];NK.forEach(k=>{const x=sh.querySelector('#n_'+k).value.trim().replace(',','.');if(x===''||isNaN(parseFloat(x)))miss.push(k);else known[k]=parseFloat(x)});
+  if(!miss.length){say('Es fehlen keine Werte.','ok');return}
+  say('KI schätzt die fehlenden Werte …');
+  try{const br=sh.querySelector('#n_brand').value.trim();
+   const r=await ai(PROMPT_FILL.replace('{P}',nm+(br?' (Marke: '+br+')':'')).replace('{K}',JSON.stringify(known)).replace('{M}',miss.join(', ')),SCH_FILL);
+   if(!sh.isConnected||!sh.querySelector('#n_name'))return;
+   const n=cleanN(r&&r.per100);let got=[];miss.forEach(k=>{if(n[k]!=null){const i=setF(k,n[k]);if(i)i.classList.add('aiF');est.add(k);got.push(NL[k])}});
+   say(got.length?`Geschätzt (gelb markiert): ${esc(got.join(', '))}. Sicherheit: ${esc(r.confidence||'–')}. ${r.note?esc(String(r.note).slice(0,200))+' ':''}Das sind typische Werte vergleichbarer Produkte, keine Herstellerangaben. Genauer ist ein Foto der Nährwerttabelle.`:'Die KI konnte die fehlenden Werte nicht sinnvoll schätzen.',got.length?'':'err')
+  }catch(x){say(esc(aiMsg(x)),'err')}};
 }
 
 /* ---------- Scannen ---------- */
@@ -439,12 +483,16 @@ async function handleCode(code,meal){
  if(err)return openForm({code,meal,msg:'Die Produktdatenbank (Open Food Facts) ist von hier aus nicht erreichbar. Trag die Werte einmal vom Etikett ein: Beim nächsten Scan erkennt die App das Produkt dann sofort.',msgCls:'err'});
  if(!r)return openForm({code,meal,msg:'Barcode '+esc(code)+' ist in Open Food Facts nicht eingetragen. Trag die Werte einmal vom Etikett ein, danach erkennt die App das Produkt sofort.',msgCls:'err'});
  const n=r.nutriments||{},num=k=>{const x=n[k];return x==null||x===''||isNaN(+x)?null:+x};
- let kcal=num('energy-kcal_100g');if(kcal==null){const kj=num('energy-kj_100g');if(kj!=null)kcal=Math.round(kj/4.184)}
- const v={kcal,p:num('proteins_100g'),c:num('carbohydrates_100g'),sug:num('sugars_100g'),f:num('fat_100g'),sat:num('saturated-fat_100g'),fib:num('fiber_100g'),salt:num('salt_100g')};
  const sq=+r.serving_quantity;
+ /* je 100 g; fehlt das, aus dem Portionswert umrechnen (nur wenn die Portionsgröße in g bekannt ist) */
+ const g100=b=>{let x=num(b+'_100g');if(x==null&&sq>0){const s=num(b+'_serving');if(s!=null)x=Math.round(s*100/sq*100)/100}return x};
+ let kcal=g100('energy-kcal');if(kcal==null){const kj=g100('energy-kj');if(kj!=null)kcal=Math.round(kj/4.184)}
+ if(kcal==null&&n['energy_unit']==='kJ'){const e=num('energy_100g');if(e!=null)kcal=Math.round(e/4.184)}
+ let salt=g100('salt');if(salt==null){const na=g100('sodium');if(na!=null)salt=Math.round(na*2.5*100)/100}
+ const v={kcal,p:g100('proteins'),c:g100('carbohydrates'),sug:g100('sugars'),f:g100('fat'),sat:g100('saturated-fat'),fib:g100('fiber'),salt};
  const prod={name:r.product_name_de||r.product_name||r.generic_name_de||'',brand:String(r.brands||'').split(',')[0].trim(),code,v,portion:sq>0?sq:null,pname:sq>0&&r.serving_size?String(r.serving_size).slice(0,40):'',src:'Open Food Facts'};
  const missing=['kcal','p','c','f'].filter(k=>v[k]==null).map(k=>NL[k]);
- openForm({prod,meal,msgCls:missing.length?'err':'ok',msg:'Gefunden in Open Food Facts'+(r.quantity?' ('+esc(r.quantity)+')':'')+'. Die Werte stammen von Nutzern der Datenbank: kurz mit der Packung vergleichen, dann speichern.'+(missing.length?' Es fehlen: '+esc(missing.join(', '))+'.':'')});
+ openForm({prod,meal,msgCls:missing.length?'err':'ok',msg:'Gefunden in Open Food Facts'+(r.quantity?' ('+esc(r.quantity)+')':'')+'. Die Werte stammen von Nutzern der Datenbank: kurz mit der Packung vergleichen, dann speichern.'+(missing.length?' Es fehlen: '+esc(missing.join(', '))+'. Tipp: „Etikett fotografieren“ liest die fehlenden Werte von der Packung.':'')});
 }
 
 /* ---------- Export / Import ---------- */
@@ -456,12 +504,93 @@ $('#impF').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const j
  Object.assign(S.products,j.products||{});saveProds();if(j.profile){S.profile={...DEF_PROFILE,...j.profile};applyProfile();saveGoals();renderGoals()}
  renderAll();$('#ioMsg').textContent=nd+' Einträge und '+Object.keys(j.products||{}).length+' Lebensmittel importiert.'}catch(x){$('#ioMsg').textContent='Die Datei ist kein gültiger Food-Log-Export.'}e.target.value=''};
 
+/* ---------- KI ---------- */
+const NUM={type:['number','null']};
+const NSCH={type:'object',properties:Object.fromEntries(NK.map(k=>[k,NUM])),required:NK,additionalProperties:false};
+const STRN={type:['string','null']},CONF={type:'string',enum:['hoch','mittel','niedrig']};
+const SCH_LABEL={type:'object',properties:{found:{type:'boolean'},name:STRN,brand:STRN,basis:{type:'string',enum:['100g','100ml','unklar']},per100:NSCH,portion_g:NUM,portion_name:STRN,note:{type:'string'}},required:['found','name','brand','basis','per100','portion_g','portion_name','note'],additionalProperties:false};
+const SCH_EST={type:'object',properties:{items:{type:'array',items:{type:'object',properties:{name:{type:'string'},g:{type:'number'},per100:NSCH,confidence:CONF},required:['name','g','per100','confidence'],additionalProperties:false}},note:{type:'string'}},required:['items','note'],additionalProperties:false};
+const SCH_FILL={type:'object',properties:{per100:NSCH,confidence:CONF,note:{type:'string'}},required:['per100','confidence','note'],additionalProperties:false};
+const NHELP='Schlüssel der Nährwerte (alle je 100 g bzw. 100 ml): kcal = Energie in kcal; p = Eiweiß, c = Kohlenhydrate, sug = davon Zucker, f = Fett, sat = davon gesättigte Fettsäuren, fib = Ballaststoffe, salt = Salz, jeweils in Gramm.';
+const PROMPT_LABEL='Das Foto zeigt die Verpackung eines Lebensmittels, idealerweise die Nährwerttabelle. Lies die Nährwerte ab, die dort gedruckt sind, für ein Ernährungstagebuch.\nRegeln:\n- Gib die Werte je 100 g bzw. 100 ml an (basis entsprechend).\n- Stehen nur Werte pro Portion da und ist die Portionsgröße in g oder ml angegeben, rechne auf 100 um.\n- Steht nur kJ da, rechne kcal = kJ / 4,184.\n- Ist ein Wert nicht lesbar oder nicht angegeben, setze null. Schätze oder erfinde keine Werte.\n- found = false, wenn keine Nährwerttabelle zu erkennen ist.\n- name und brand nur, wenn sie auf dem Foto stehen, sonst null. portion_g und portion_name nur, wenn eine Portion angegeben ist.\n- note: ein kurzer deutscher Satz, z. B. was unleserlich war.\n'+NHELP;
+const PROMPT_EST='Schätze für ein Ernährungstagebuch, was gegessen wurde, und die Nährwerte.\nZerlege die Mahlzeit in ihre Bestandteile (höchstens 8). Für jeden: name (deutsch, kurz), g = geschätzte gegessene Menge in Gramm (bei Getränken ml), per100 = typische Nährwerte je 100 g nach gängigen Nährwerttabellen (z. B. Bundeslebensmittelschlüssel, USDA), confidence = wie sicher die Schätzung ist.\nSteht in der Beschreibung eine Menge, übernimm sie. Ist eine Portion nicht erkennbar, nimm eine übliche Portionsgröße und senke confidence.\nnote: ein kurzer deutscher Satz, worauf die Schätzung beruht oder was unklar war.\n'+NHELP;
+const PROMPT_FILL='Für das Lebensmittel „{P}“ fehlen in einem Ernährungstagebuch einige Nährwerte. Bekannte Werte je 100 g: {K}. Fehlend: {M}.\nSchätze nur die fehlenden Werte anhand typischer Werte vergleichbarer Produkte, passend zu den bekannten Werten (z. B. Energie ≈ 4·Eiweiß + 4·Kohlenhydrate + 9·Fett). Bekannte Werte gib unverändert zurück. Was sich nicht sinnvoll schätzen lässt, setze null.\nnote: ein kurzer deutscher Satz zur Grundlage der Schätzung.\n'+NHELP;
+const AI_MODEL='claude-opus-5-5',KEYK='foodlog-apikey';
+let sampleP=null,sampleOff=false;
+const getSample=()=>!(window.claude&&window.claude.use)?Promise.resolve(null):(sampleP||(sampleP=window.claude.use('sample').catch(()=>null)));
+const getKey=()=>{try{return localStorage.getItem(KEYK)||''}catch(e){return ''}};
+const setKey=k=>{try{k?localStorage.setItem(KEYK,k):localStorage.removeItem(KEYK)}catch(e){}};
+let sdkP=null;
+function loadSDK(){if(window.Anthropic)return Promise.resolve();return sdkP||(sdkP=new Promise((ok,no)=>{const s=document.createElement('script');s.src='anthropic-sdk.js';s.onload=()=>window.Anthropic?ok():no(new Error('sdk'));s.onerror=()=>{sdkP=null;no(new Error('sdk'))};document.head.appendChild(s)}))}
+const toB64=b=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=no;r.readAsDataURL(b)});
+function prepImage(file){return new Promise((ok,no)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{const sc=Math.min(1,1568/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(u);c.toBlob(b=>b?ok(b):no(new Error('img')),'image/jpeg',.85)};im.onerror=()=>{URL.revokeObjectURL(u);no({code:'image_rejected'})};im.src=u})}
+const clamp=(x,lo,hi)=>x==null||x===''||isNaN(+x)?null:Math.min(hi,Math.max(lo,+x));
+function cleanN(n){const o={};NK.forEach(k=>o[k]=clamp(n&&n[k],0,k==='kcal'?950:100));return o}
+async function ai(prompt,schema,blob){
+ const s=await getSample();
+ if(window.claude){
+  if(!s||sampleOff)throw {code:'sampling_disabled'};
+  try{return await s.json(prompt+'\n\nAntworte nur mit einem JSON-Objekt nach diesem JSON-Schema:\n'+JSON.stringify(schema),blob?{images:[blob]}:{})}
+  catch(e){if(e&&['not_granted','sampling_disabled','not_declared','capability_disabled','capability_removed'].includes(e.code))sampleOff=true;throw e}}
+ const key=getKey();if(!key)throw {code:'nokey'};
+ try{await loadSDK()}catch(e){throw {code:'sdk'}}
+ const A=window.Anthropic,client=new A({apiKey:key,dangerouslyAllowBrowser:true});
+ const content=[];if(blob)content.push({type:'image',source:{type:'base64',media_type:'image/jpeg',data:await toB64(blob)}});content.push({type:'text',text:prompt});
+ let r;
+ try{r=await client.beta.messages.create({model:AI_MODEL,max_tokens:16000,betas:['server-side-fallback-2026-07-01'],fallbacks:'default',output_config:{format:{type:'json_schema',schema}},messages:[{role:'user',content}]})}
+ catch(e){if(e instanceof A.AuthenticationError)throw {code:'badkey'};if(e instanceof A.PermissionDeniedError)throw {code:'badkey'};if(e instanceof A.RateLimitError)throw {code:'rate_limited'};if(e instanceof A.APIConnectionError)throw {code:'offline'};if(e instanceof A.BadRequestError)throw {code:'bad',msg:String(e.message||'').slice(0,160)};throw {code:'upstream_error'}}
+ if(r.stop_reason==='refusal')throw {code:'refused'};
+ const txt=r.content.filter(b=>b.type==='text').map(b=>b.text).join('');
+ try{return JSON.parse(txt)}catch(e){throw {code:'invalid_json'}}
+}
+function aiMsg(e){const c=e&&e.code;return ({nokey:'Die KI ist noch nicht eingerichtet. Trag unter „KI-Assistent“ einen API-Schlüssel ein.',sdk:'Die KI-Bibliothek (anthropic-sdk.js) wurde nicht gefunden. Bitte die Datei mit hochladen.',badkey:'Der API-Schlüssel wird nicht akzeptiert. Bitte unter „KI-Assistent“ prüfen.',bad:'Die Anfrage wurde abgelehnt'+(e&&e.msg?': '+e.msg:'.'),offline:'Keine Verbindung zur KI. Bist du online?',rate_limited:'Gerade zu viele Anfragen oder dein Nutzungslimit ist erreicht. Bitte später nochmal versuchen.',not_granted:'Du hast der App den Zugriff auf Claude nicht erlaubt.',sampling_disabled:'Die KI ist in dieser Ansicht nicht verfügbar.',images_unavailable:'Fotos können in dieser Ansicht nicht an die KI gesendet werden.',image_rejected:'Das Foto konnte nicht verarbeitet werden. Bitte ein anderes versuchen.',refused:'Die KI hat diese Anfrage abgelehnt.',invalid_json:'Die Antwort der KI war unvollständig. Bitte nochmal versuchen.',empty_completion:'Die KI hat nichts geantwortet. Bitte nochmal versuchen.',cancelled:'Abgebrochen.'})[c]||'Die KI ist gerade nicht erreichbar. Bitte nochmal versuchen.'}
+async function renderKI(){
+ const el=$('#kiState');
+ if(window.claude){const s=await getSample();el.innerHTML=s?'<p style="margin:6px 0 0;font-size:15px"><b>Aktiv.</b> Nutzt Claude über dein claude.ai-Konto, ohne Einrichtung. Beim ersten Mal fragt claude.ai, ob die App Claude verwenden darf. Anfragen zählen zu deinem Claude-Nutzungslimit.</p>':'<p class="note">In dieser Ansicht ist die KI nicht verfügbar.</p>';return}
+ const k=getKey();
+ el.innerHTML=k?`<p style="margin:6px 0 0;font-size:15px"><b>Aktiv</b> mit deinem API-Schlüssel (…${esc(k.slice(-4))}), Modell Claude Opus 5.5.</p><div class="row"><button class="btn" type="button" id="kiDel">Schlüssel entfernen</button></div>`:
+ `<p style="margin:6px 0 8px;font-size:15px">Für die KI-Funktionen braucht diese App einen eigenen API-Schlüssel von Anthropic: auf <b>console.anthropic.com</b> anmelden, Guthaben aufladen, unter „API Keys“ einen Schlüssel erstellen und hier einfügen.</p>
+ <form id="kiForm" class="g2"><input id="kiKey" type="password" autocomplete="off" placeholder="sk-ant-…" aria-label="API-Schlüssel"><button class="btn pri" type="submit">Speichern</button></form>
+ <p class="note" style="margin-top:8px">Abgerechnet wird nach Verbrauch über dein Anthropic-Konto, nach grober Schätzung wenige Cent pro Foto. Der Schlüssel bleibt nur auf diesem Gerät und wird nur an api.anthropic.com gesendet.</p>`;
+ const f=$('#kiForm');if(f)f.onsubmit=e=>{e.preventDefault();const v=$('#kiKey').value.trim();if(v.length>20){setKey(v);renderKI()}};
+ const d=$('#kiDel');if(d)d.onclick=()=>{setKey('');renderKI()};
+}
+function openAI(meal){
+ openSheet(head('KI-Vorschlag')+`<p style="font-size:15px">Beschreib, was du gegessen hast, oder mach ein Foto vom Teller. Die KI schlägt Lebensmittel, Mengen und Nährwerte vor.</p>
+ <textarea id="aiTxt" maxlength="600" placeholder="z. B. Spaghetti Bolognese, normaler Teller, dazu ein Glas Apfelschorle"></textarea>
+ <div class="row" style="margin-top:8px"><label class="btn" for="aiImg">Foto vom Essen</label><input type="file" id="aiImg" accept="image/*" capture="environment" hidden></div><p class="note" id="aiImgN"></p>
+ ${mealSeg(meal||defMeal())}
+ <div class="row"><button class="btn pri" type="button" id="aiGo">Vorschläge holen</button></div>
+ <div id="aiOut"></div>
+ <p class="note" style="margin-top:10px">Das sind Schätzungen. Die Grammzahl macht am meisten aus, also kurz prüfen. Für verpackte Produkte ist Scannen oder ein Foto der Nährwerttabelle genauer.</p>`);
+ let img=null,items=[];
+ sh.querySelector('#aiImg').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{img=await prepImage(f);sh.querySelector('#aiImgN').textContent='Foto ausgewählt.'}catch(x){sh.querySelector('#aiImgN').textContent=aiMsg(x)}};
+ const out=sh.querySelector('#aiOut');
+ const asE=L=>L.map(i=>({v:i.per100,g:i.g}));
+ const draw=()=>{const sel=items.filter(i=>i.on),t=sum(asE(sel));
+  out.innerHTML=items.map((it,i)=>{const c=x=>it.per100[x]==null?'–':fmt(it.per100[x]*it.g/100,x==='kcal'?0:1);return `<div class="sug"><input type="checkbox" data-i="${i}" ${it.on?'checked':''} aria-label="${esc(it.name)} übernehmen"><span class="nm">${esc(it.name)} <span class="tag est">Sicherheit: ${esc(it.confidence)}</span></span><input type="number" inputmode="decimal" min="0" step="any" data-g="${i}" value="${Math.round(it.g)}" aria-label="Gramm"><small>${c('kcal')} kcal · P ${c('p')} · K ${c('c')} · F ${c('f')} · Gramm rechts anpassen</small></div>`}).join('')+
+  (items.length?`<div class="msg">Ausgewählt: <b>${fmt(t.kcal)} kcal</b> · P ${fmt(t.p)} g · K ${fmt(t.c)} g · F ${fmt(t.f)} g</div><div class="row"><button class="btn pri" type="button" id="aiAdd"${sel.length?'':' disabled'}>Ausgewählte eintragen</button></div>`:'')};
+ out.addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){items[i].on=e.target.checked;draw()}});
+ out.addEventListener('input',e=>{const i=e.target.dataset.g;if(i!=null){const v=parseFloat(e.target.value);if(v>=0){items[i].g=v;const t=out.querySelector('.msg');const sel=items.filter(x=>x.on),s2=sum(asE(sel));if(t)t.innerHTML=`Ausgewählt: <b>${fmt(s2.kcal)} kcal</b> · P ${fmt(s2.p)} g · K ${fmt(s2.c)} g · F ${fmt(s2.f)} g`;const sm=e.target.parentNode.querySelector('small'),it=items[i],c=x=>it.per100[x]==null?'–':fmt(it.per100[x]*it.g/100,x==='kcal'?0:1);sm.textContent=`${c('kcal')} kcal · P ${c('p')} · K ${c('c')} · F ${c('f')} · Gramm rechts anpassen`}}});
+ out.addEventListener('click',e=>{if(e.target.id!=='aiAdd')return;const m=segVal();
+  items.filter(i=>i.on&&i.g>0).forEach(it=>(S.days[cur]=S.days[cur]||[]).push({id:uid(),meal:m,name:it.name,brand:'',code:'',g:it.g,v:{...it.per100},est:true,t:Date.now()}));
+  saveDay(cur);closeSheet();renderAll()});
+ sh.querySelector('#aiGo').onclick=async()=>{const txt=sh.querySelector('#aiTxt').value.trim();
+  if(!txt&&!img){out.innerHTML='<div class="msg err">Bitte eine Beschreibung eintragen oder ein Foto auswählen.</div>';return}
+  const b=sh.querySelector('#aiGo');b.disabled=true;out.innerHTML='<div class="msg">KI denkt nach … das kann bis zu einer Minute dauern.</div>';
+  try{const r=await ai(PROMPT_EST+(txt?'\nBeschreibung der Person: '+txt:'')+(img?'\nDas Foto zeigt die Mahlzeit.':''),SCH_EST,img);
+   if(!sh.isConnected||!sh.querySelector('#aiOut'))return;
+   items=(r&&Array.isArray(r.items)?r.items:[]).slice(0,8).map(it=>({name:String(it.name||'Lebensmittel').slice(0,80),g:clamp(it.g,0,3000)||100,per100:cleanN(it.per100),confidence:['hoch','mittel','niedrig'].includes(it.confidence)?it.confidence:'niedrig',on:true})).filter(it=>it.per100.kcal!=null);
+   if(!items.length){out.innerHTML='<div class="msg err">Die KI konnte daraus nichts erkennen. Beschreib es etwas genauer.</div>'}else{draw();if(r.note)out.insertAdjacentHTML('afterbegin',`<p class="note">${esc(String(r.note).slice(0,240))}</p>`)}
+  }catch(x){out.innerHTML=`<div class="msg err">${esc(aiMsg(x))}</div>`}finally{b.disabled=false}};
+}
+
 /* ---------- Navigation ---------- */
 const shift=n=>{const d=new Date(cur+'T12:00');d.setDate(d.getDate()+n);cur=iso(d);renderAll()};
 $('#prev').onclick=()=>shift(-1);$('#next').onclick=()=>shift(1);
-$('#bScan').onclick=()=>openScan();$('#bAdd').onclick=()=>openSearch();$('#bNew').onclick=()=>openForm({});
+$('#bScan').onclick=()=>openScan();$('#bAdd').onclick=()=>openSearch();$('#bNew').onclick=()=>openForm({});$('#bAI').onclick=()=>openAI();
 
-applyProfile();renderGoals();renderAll();
+applyProfile();renderGoals();renderAll();renderKI();
 
 /* ---------- Cloud-Speicher (claude.ai), sonst nur dieser Browser ---------- */
 (async()=>{

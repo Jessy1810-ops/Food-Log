@@ -1,6 +1,6 @@
 /* Offline-Cache für die App-Dateien. Anfragen an andere Server (Open Food Facts, Schriften) laufen normal übers Netz. */
-const CACHE = 'foodlog-v2';
-const FILES = ['./', './index.html', './manifest.webmanifest', './zxing.min.js',
+const CACHE = 'foodlog-v3';
+const FILES = ['./', './index.html', './manifest.webmanifest', './zxing.min.js', './anthropic-sdk.js',
   './icon-192.png', './icon-512.png', './maskable-512.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
