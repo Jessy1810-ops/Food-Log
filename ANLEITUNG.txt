@@ -1,0 +1,76 @@
+FIGHT FUEL FOOD LOG – Installation
+==================================
+
+Inhalt
+------
+index.html            die App
+manifest.webmanifest  App-Name, Symbol, Farben (für "installieren")
+sw.js                 Service Worker: App läuft auch offline
+icons/                App-Symbole
+vendor/zxing.min.js   Barcode-Leser (ZXing, Apache-2.0-Lizenz, siehe ZXING-LICENSE)
+
+
+WICHTIG: Warum die ZIP erst online muss
+---------------------------------------
+Eine Web-App (PWA) lässt sich nur installieren, wenn sie über HTTPS geöffnet
+wird. Direkt aus der ZIP oder per Doppelklick auf index.html (file://) laufen
+Installation, Offline-Modus und Live-Kamera nicht. Also einmal kostenlos
+hochladen, dann auf dem Handy installieren.
+
+Deine Daten bleiben trotzdem nur auf deinem Gerät (im Browser-Speicher).
+Hochgeladen werden nur die App-Dateien.
+
+
+Schritt 1: Hochladen (eine Möglichkeit wählen)
+----------------------------------------------
+A) Netlify Drop (am einfachsten)
+   1. ZIP entpacken.
+   2. Am Computer https://app.netlify.com/drop öffnen.
+   3. Den entpackten Ordner "food-log" auf die Seite ziehen.
+   4. Du bekommst eine Adresse wie https://irgendwas.netlify.app
+      (Ohne Konto wird die Seite nach einiger Zeit gelöscht. Mit kostenlosem
+      Konto bleibt sie dauerhaft.)
+
+B) GitHub Pages
+   1. Neues Repository auf github.com anlegen.
+   2. Alle Dateien aus dem Ordner "food-log" hochladen (Add file → Upload files).
+   3. Settings → Pages → Branch "main", Ordner "/ (root)" → Save.
+   4. Nach etwa einer Minute ist die App unter
+      https://DEINNAME.github.io/REPONAME/ erreichbar.
+
+
+Schritt 2: Auf dem Handy installieren
+-------------------------------------
+Android (Chrome):
+   Adresse öffnen → Menü ⋮ → "App installieren" bzw.
+   "Zum Startbildschirm hinzufügen".
+
+iPhone (Safari):
+   Adresse in Safari öffnen → Teilen-Symbol → "Zum Home-Bildschirm".
+
+Danach startet "Food Log" wie eine normale App mit eigenem Symbol.
+
+
+Funktionen in dieser Version
+----------------------------
+- Live-Barcode-Scan mit der Kamera (beim ersten Mal Kamera erlauben).
+  Klappt die Live-Kamera auf einem Gerät nicht, geht "Foto vom Barcode".
+- Produktdaten automatisch aus Open Food Facts (braucht Internet).
+  Werte stammen von Nutzern der Datenbank: kurz mit der Packung vergleichen.
+- Eigene Lebensmittel, Grundliste, Profil mit Tageszielen, Wochenübersicht.
+- Offline: Eintragen, Suchen in eigenen Produkten und Grundliste.
+
+
+Daten übertragen
+----------------
+Die installierte App speichert getrennt von der Version auf claude.ai.
+Zum Übertragen: in der einen Version "Daten exportieren", in der anderen
+"Daten importieren". Exportiere ab und zu als Sicherung: Löschst du die
+Browserdaten oder die App, sind die Einträge sonst weg.
+
+
+Am Computer testen (optional)
+-----------------------------
+Im Ordner "food-log" ein Terminal öffnen und starten:
+   python3 -m http.server 8000
+Dann im Browser http://localhost:8000 öffnen.
