@@ -140,6 +140,11 @@ textarea{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;border:1p
 .sug small{grid-column:2/-1;color:var(--mute);font-size:13px}
 .sug .nm{font-weight:600}
 @media(max-width:600px){.m{grid-template-columns:6.2em minmax(0,1fr) 6.6em;gap:8px}.mini{grid-template-columns:repeat(2,minmax(0,1fr))}.avg{grid-template-columns:repeat(2,minmax(0,1fr))}.g4{grid-template-columns:repeat(2,minmax(0,1fr))}.dnav b{min-width:7.5em;font-size:20px}}
+.ffb{margin-top:14px;padding:10px 14px;border-radius:10px;background:rgba(255,255,255,.07);font-size:14px;color:#dfe2e7;border-left:4px solid #5b606b}
+.ffb.on{border-left-color:#ffbf3d}
+.ffsw{display:flex;gap:10px;align-items:center;font-weight:600;cursor:pointer}
+.ffsw input{width:20px;height:20px;accent-color:#ffbf3d}
+.ffd{margin-top:4px;color:#b9bdc6}
 </style>
 
 <header class="band hero"><div class="wrap">
@@ -163,6 +168,7 @@ textarea{font:16px Inter,sans-serif;padding:9px 10px;border-radius:8px;border:1p
   <button class="btn" type="button" id="bAI">KI-Vorschlag</button>
   <a class="btn" href="#profil" style="text-decoration:none">Profil &amp; Ziele</a>
  </div>
+ <div id="ffBox"></div>
  <p class="note" id="syncNote" style="margin:12px 0 0"></p>
 </div></header>
 
@@ -254,18 +260,50 @@ const val=(e,k)=>{const x=e.v[k];return x==null?0:x*e.g/100};
 function sum(list){const o={};NK.forEach(k=>o[k]=list.reduce((a,e)=>a+val(e,k),0));return o}
 const dayEntries=d=>S.days[d]||[];
 
+/* ---------- Tagesziel aus Fight Fuel (gleiche Adresse, gleicher Browser) ---------- */
+const FFK=[['ff-tracker-v1','ff-days','ff-profile-v1','Fight Fuel'],['ff2-tracker','ff2-days','ff2-profile','Fight Fuel v2']];
+function ffLoad(){for(const [kt,kd,kp,src] of FFK){try{const t=JSON.parse(localStorage.getItem(kt)||'null'),dy=JSON.parse(localStorage.getItem(kd)||'null'),p=JSON.parse(localStorage.getItem(kp)||'null');if(p&&(t||dy))return {db:t||{ses:[]},days:dy||{},prof:p,src}}catch(e){}}return null}
+const FFPRO={aufbau:2.0,halten:1.8,def:2.3},FFADJ={aufbau:.10,halten:0,def:-.15},FFKB={Technik:5.3,Sandsack:5.5};
+const ffDel=w=>/^deload$/i.test(String(w||'').trim());
+function ffCarb(min,hi){if(min<=0)return 3;if(min<45&&!hi)return 4;if(min<=90)return hi?6.5:5.5;if(min<=240)return Math.round(Math.min(10,6+(min-90)/150*4*(hi?1:.75))*10)/10;return Math.min(12,Math.round((8+(min-240)/120*4)*10)/10)}
+function ffTarget(d){const F=ffLoad();if(!F)return null;const P=F.prof,kg=Math.min(160,Math.max(40,+P.kg||70)),cm=+P.cm||175,age=+P.age||30,goal=FFPRO[P.goal]?P.goal:'halten';
+ const ses=Array.isArray(F.db.ses)?F.db.ses:[],srt=ses.slice().sort((a,b)=>String(b.date).localeCompare(String(a.date))||(b.t||0)-(a.t||0));
+ const hv=srt.find(x=>x.type=='kraft'&&x.schwer&&/^\d+$/.test(String(x.woche||'').trim())),N=hv?+String(hv.woche).trim():4;
+ const kmet=(w,sch)=>{w=String(w||'').trim();const n=parseInt(w,10);if(sch)return 6;if(ffDel(w)||!isFinite(n))return 3.5;if(n>=N)return 6;return Math.round((3.5+(n-1)/(N-1)*2.5)*10)/10};
+ const wl=w=>w?' · '+(ffDel(w)?'Deload':'Woche '+String(w).trim()):'';
+ const rec=F.days[d]||{},L=ses.filter(x=>x.date==d),items=[];
+ L.forEach(x=>{const dur=+(x.type=='kraft'?x.dauer:x.kb&&x.kb.dauer)||(x.type=='kraft'?75:60);items.push({dur,met:x.type=='kraft'?kmet(x.woche,x.schwer):(FFKB[x.kb&&x.kb.art]||10.3),lbl:x.type=='kraft'?'Kraft'+wl(x.woche):'Kickboxen'+(x.kb&&x.kb.art?' · '+x.kb.art:'')})});
+ (rec.plan||[]).forEach(p=>{if(L.some(x=>x.type==p.type))return;const dur=+p.dauer||(p.type=='kraft'?75:60);items.push({dur,met:p.type=='kraft'?kmet(p.woche,!!p.schwer&&!p.woche):(FFKB[p.art]||10.3),lbl:(p.type=='kraft'?'Kraft'+wl(p.woche):'Kickboxen · '+(p.art||''))+' (geplant)'})});
+ const bmr=10*kg+6.25*cm-5*age+(P.sex=='m'?5:-161),base=bmr*1.4,stepsIn=+rec.steps>0?+rec.steps:null;
+ let steps=stepsIn;if(steps==null){const v=Object.keys(F.days).filter(k=>k<d&&+F.days[k].steps>0).sort().slice(-7).map(k=>+F.days[k].steps);steps=v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):5000}
+ const stepK=(Math.min(40000,steps)-5000)*kg/3000,trK=items.reduce((a,x)=>a+(x.met-1)*kg*x.dur/60,0),sleep=+String(rec.sleep||'').replace(',','.')||null;
+ let adj=FFADJ[goal];if(goal=='def'&&sleep!=null&&sleep<6)adj=-.075;
+ const kcal=Math.round((base+stepK+trK)*(1+adj)/10)*10,min=items.reduce((a,x)=>a+x.dur,0),hi=items.some(x=>x.met>=5),prot=Math.round(kg*FFPRO[goal]);
+ let C=Math.round(kg*ffCarb(min,hi)),Fg=Math.round((kcal-prot*4-C*4)/9);
+ if(Fg*9<kcal*.2){Fg=Math.round(kcal*.2/9);C=Math.max(0,Math.round((kcal-prot*4-Fg*9)/4))}else if(Fg*9>kcal*.35){Fg=Math.round(kcal*.35/9);C=Math.round((kcal-prot*4-Fg*9)/4)}
+ return {kcal,p:prot,c:C,f:Fg,items,steps,stepsIn,sleep,src:F.src}}
+let ffOn=true;try{ffOn=localStorage.getItem('foodlog-ff')!=='0'}catch(e){}
+function goalsFor(d){if(ffOn){const t=ffTarget(d);if(t)return {kcal:t.kcal,p:t.p,c:t.c,f:t.f,fib:30,sug:Math.round(t.kcal*0.1/4),salt:6}}return S.goals}
+function renderFF(){const b=$('#ffBox');if(!b)return;const F=ffLoad();
+ if(!F){b.innerHTML='<div class="ffb">Noch keine Daten aus Fight Fuel gefunden. Das Tagesziel wird automatisch übernommen, sobald Fight Fuel und Food Log unter derselben Adresse laufen (z. B. beide auf jessy1810-ops.github.io) und im selben Browser genutzt werden. Bis dahin gilt dein Ziel aus „Profil &amp; Ziele“.</div>';return}
+ const t=ffTarget(cur);
+ b.innerHTML=`<div class="ffb${ffOn?' on':''}"><label class="ffsw"><input type="checkbox" id="ffT"${ffOn?' checked':''}>Tagesziel aus ${esc(t.src)} übernehmen</label><div class="ffd">${ffOn?`${t.items.length?t.items.map(x=>esc(x.lbl)+', '+x.dur+' min').join(' · '):'Ruhetag'} · ${fmt(t.steps)} Schritte${t.stepsIn==null?' (geschätzt)':''}${t.sleep!=null?' · '+fmt(t.sleep,1)+' h Schlaf':' · Schlaf nicht eingetragen'}`:'Es gilt dein eigenes Ziel aus „Profil &amp; Ziele“.'}</div></div>`;
+ $('#ffT').onchange=e=>{ffOn=e.target.checked;try{localStorage.setItem('foodlog-ff',ffOn?'1':'0')}catch(x){}renderAll()}}
+addEventListener('storage',e=>{if(!e.key||/^ff/.test(e.key))renderAll()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderAll()});
+
 /* ---------- Kopf ---------- */
 function dLabel(d){const t=iso(new Date()),y=new Date();y.setDate(y.getDate()-1);const dt=new Date(d+'T12:00');const s=dt.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'});return d===t?'Heute, '+s:d===iso(y)?'Gestern, '+s:s}
 function renderHead(){
- const t=sum(dayEntries(cur)),G=S.goals,left=G.kcal-t.kcal;
+ renderFF();const t=sum(dayEntries(cur)),G=goalsFor(cur),left=G.kcal-t.kcal;
  $('#dlabel').textContent=dLabel(cur);
  $('#kLeft').innerHTML=left>=0?`${fmt(left)}<small>kcal übrig</small>`:`<span class="over">${fmt(-left)}</span><small>kcal über Ziel</small>`;
  $('#kEat').textContent=fmt(t.kcal);$('#kGoal').textContent=fmt(G.kcal);
  const scale=Math.max(G.kcal,t.kcal)||1,pc=t.p*4/scale*100,cc=t.c*4/scale*100,fc=t.f*9/scale*100,rest=Math.max(0,t.kcal-(t.p*4+t.c*4+t.f*9))/scale*100;
  $('#kBar').innerHTML=`<i style="width:${pc}%;background:#ff5c70"></i><i style="width:${cc}%;background:#ffbf3d"></i><i style="width:${fc}%;background:#72a5ff"></i><i style="width:${rest}%;background:#9aa0ab"></i>`+(t.kcal>G.kcal?`<s style="position:absolute;top:0;bottom:0;left:${G.kcal/scale*100}%;width:3px;background:#fff"></s>`:'');
- $('#macros').innerHTML=[['p','Protein','#ff5c70'],['c','Kohlenhydr.','#ffbf3d'],['f','Fett','#72a5ff']].map(([k,l,col])=>{const g=S.goals[k]||1;return `<div class="m"><span class="l" style="color:${col}">${l}</span><div class="tr"><i style="width:${Math.min(100,t[k]/g*100)}%;background:${col}"></i></div><span class="v">${fmt(t[k])} / ${fmt(g)} g</span></div>`}).join('');
+ $('#macros').innerHTML=[['p','Protein','#ff5c70'],['c','Kohlenhydr.','#ffbf3d'],['f','Fett','#72a5ff']].map(([k,l,col])=>{const g=goalsFor(cur)[k]||1;return `<div class="m"><span class="l" style="color:${col}">${l}</span><div class="tr"><i style="width:${Math.min(100,t[k]/g*100)}%;background:${col}"></i></div><span class="v">${fmt(t[k])} / ${fmt(g)} g</span></div>`}).join('');
  const mini=[['fib','Ballaststoffe','min'],['sug','Zucker','max'],['sat','Ges. Fett',''],['salt','Salz','max']];
- $('#mini').innerHTML=mini.map(([k,l,m])=>{const g=S.goals[k];let cls='',lim='';if(m==='min'&&g){cls=t[k]>=g?'ok':'';lim=` / ≥ ${fmt(g)}`}if(m==='max'&&g){cls=t[k]>g?'warn':'';lim=` / ≤ ${fmt(g,k==='salt'?1:0)}`}const E=dayEntries(cur),none=E.length&&E.every(e=>e.v[k]==null);return `<div class="${none?'':cls}"><b>${none?'–':fmt(t[k],k==='salt'?1:0)+' g'}</b>${l}${lim}</div>`}).join('');
+ $('#mini').innerHTML=mini.map(([k,l,m])=>{const g=goalsFor(cur)[k];let cls='',lim='';if(m==='min'&&g){cls=t[k]>=g?'ok':'';lim=` / ≥ ${fmt(g)}`}if(m==='max'&&g){cls=t[k]>g?'warn':'';lim=` / ≤ ${fmt(g,k==='salt'?1:0)}`}const E=dayEntries(cur),none=E.length&&E.every(e=>e.v[k]==null);return `<div class="${none?'':cls}"><b>${none?'–':fmt(t[k],k==='salt'?1:0)+' g'}</b>${l}${lim}</div>`}).join('');
 }
 
 /* ---------- Mahlzeiten ---------- */
@@ -282,7 +320,7 @@ $('#meals').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dat
 /* ---------- Woche ---------- */
 function renderWeek(){
  const days=[];for(let i=6;i>=0;i--){const d=new Date(cur+'T12:00');d.setDate(d.getDate()-i);days.push(iso(d))}
- const T=days.map(d=>sum(dayEntries(d))),G=S.goals.kcal||1,mx=Math.max(G*1.15,...T.map(t=>t.kcal));
+ const T=days.map(d=>sum(dayEntries(d))),G=goalsFor(cur).kcal||1,mx=Math.max(G*1.15,...T.map(t=>t.kcal));
  $('#week').innerHTML=days.map((d,i)=>{const t=T[i],w=t.kcal/mx*100;return `<div class="r${d===cur?' cur':''}"><span>${new Date(d+'T12:00').toLocaleDateString('de-DE',{weekday:'short'})}</span><div class="tr"><i class="${t.kcal>G?'ov':''}" style="width:${w}%"></i><s style="left:${G/mx*100}%"></s></div><span class="v">${fmt(t.kcal)}</span></div>`}).join('');
  const L=T.filter(t=>t.kcal>0),n=L.length,a=k=>n?L.reduce((s,t)=>s+t[k],0)/n:0;
  $('#avg').innerHTML=n?[['kcal','kcal'],['p','g Protein'],['c','g Kohlenhydr.'],['f','g Fett']].map(([k,l])=>`<div><b>${fmt(a(k))}</b>Ø ${l}</div>`).join('')+`<p class="note" style="grid-column:1/-1;margin:0">Durchschnitt über ${n} Tag${n>1?'e':''} mit Einträgen.</p>`:'<p class="note" style="grid-column:1/-1;margin:0">Noch keine Einträge in dieser Woche.</p>';
